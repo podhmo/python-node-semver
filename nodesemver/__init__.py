@@ -1066,8 +1066,12 @@ def hyphen_replace(mob, include_prerelease=False):
         from_ = '>=' + fM + '.' + fm + '.0' + pre
     elif fpr:
         from_ = ">=" + from_
+    elif include_prerelease:
+        #  drop any build metadata first: appended after it, `-0` would be
+        #  read as part of the metadata and have no effect
+        from_ = ">=" + from_.split("+")[0] + pre
     else:
-        from_ = ">=" + from_ + pre
+        from_ = ">=" + from_
 
     if is_x(tM):
         to = ""

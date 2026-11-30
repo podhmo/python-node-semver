@@ -64,3 +64,14 @@ def test_a_range_object_is_rebuilt_when_the_option_differs():
     assert satisfies("1.2.0-rc1", r, False, True) is True
     assert satisfies("1.2.0-rc1", r, False, False) is False
     assert max_satisfying(["1.2.0-rc1", "1.1.0"], r, False, False) == "1.1.0"
+
+
+@pytest.mark.parametrize("lower", ["1.0.0", "1.0.0+build.7", "v1.0.0+build.7"])
+def test_build_metadata_does_not_move_the_lower_bound_of_a_hyphen_range(lower):
+    #  build metadata is ignored in comparisons. node-semver 7.6.3 differs:
+    #  it returns False when the lower bound carries metadata
+    from nodesemver import make_range, satisfies
+    range_ = lower + " - 2.0.0"
+    assert make_range(range_, False, True).range == ">=1.0.0-0 <2.0.1-0"
+    assert satisfies("1.0.0-rc.1", range_, False, True) is True
+    assert satisfies("1.0.0-rc.1", range_, False, False) is False
