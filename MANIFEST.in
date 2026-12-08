@@ -1,4 +1,4 @@
 graft examples
-graft semver/tests
+graft nodesemver/tests
 global-exclude __pycache__
 global-exclude *.py[co]

@@ -2,6 +2,7 @@
 
 - Fix include_prerelease making prereleases compare equal to the release (#57)
 - Ignore build metadata in the lower bound of a hyphen range (#57)
+- Include tests in source distributions
 
 0.9.1
 
