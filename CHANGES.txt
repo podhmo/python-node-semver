@@ -1,3 +1,8 @@
+0.9.2
+
+- Fix include_prerelease making prereleases compare equal to the release (#57)
+- Ignore build metadata in the lower bound of a hyphen range (#57)
+
 0.9.1
 
 - Handle invalid versions in valid() (#54)

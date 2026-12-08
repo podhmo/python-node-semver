@@ -38,7 +38,7 @@ class PyTest(TestCommand):
 
 setup(
     name="node-semver",
-    version="0.9.1",
+    version="0.9.2",
     description="port of node-semver",
     classifiers=[
         "Programming Language :: Python",
