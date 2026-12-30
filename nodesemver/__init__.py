@@ -508,15 +508,12 @@ class SemVer(object):
             if len(self.prerelease) == 0:
                 self.prerelease = [0]
             else:
-                i = len(self.prerelease) - 1
-                while i >= 0:
+                for i in reversed(range(len(self.prerelease))):
                     if isinstance(self.prerelease[i], int):
                         self.prerelease[i] += 1
-                        i -= 2
-                    i -= 1
-                # ## this is needless code in python ##
-                # if i == -1:  # didn't increment anything
-                #     self.prerelease.append(0)
+                        break
+                else:  # didn't increment anything
+                    self.prerelease.append(0)
             if identifier is not None:
                 # 1.2.0-beta.1 bumps to 1.2.0-beta.2,
                 # 1.2.0-beta.fooblz or 1.2.0-beta bumps to 1.2.0-beta.0
