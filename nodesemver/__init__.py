@@ -878,6 +878,8 @@ def replace_tilde(comp, loose, include_prerelease=False):
     else:
         r = regexp[TILDE]
 
+    #  With include_prerelease, the lower bound of `~1.2` and `~1` is `-0` too,
+    #  so `~1.2` keeps meaning the same as the `1.2.x` x-range.
     u = '-0' if include_prerelease else ''
 
     def repl(mob):
@@ -887,10 +889,10 @@ def replace_tilde(comp, loose, include_prerelease=False):
         if is_x(M):
             ret = ""
         elif is_x(m):
-            ret = '>=' + M + '.0.0 <' + str(int(M) + 1) + '.0.0' + u
+            ret = '>=' + M + '.0.0' + u + ' <' + str(int(M) + 1) + '.0.0' + u
         elif is_x(p):
             # ~1.2 == >=1.2.0 <1.3.0
-            ret = '>=' + M + '.' + m + '.0 <' + M + '.' + str(int(m) + 1) + '.0' + u
+            ret = '>=' + M + '.' + m + '.0' + u + ' <' + M + '.' + str(int(m) + 1) + '.0' + u
         elif pr:
             logger.debug("replaceTilde pr %s", pr)
             if (pr[0] != "-"):
@@ -952,9 +954,9 @@ def replace_caret(comp, loose, include_prerelease=False):
         else:
             if M == "0":
                 if m == "0":
-                    ret = '>=' + M + '.' + m + '.' + (p or "") + z + ' <' + M + '.' + m + "." + str(int(p or 0) + 1) + z
+                    ret = '>=' + M + '.' + m + '.' + (p or "") + ' <' + M + '.' + m + "." + str(int(p or 0) + 1) + z
                 else:
-                    ret = '>=' + M + '.' + m + '.' + (p or "") + z + ' <' + M + '.' + str((int(m) + 1)) + '.0' + z
+                    ret = '>=' + M + '.' + m + '.' + (p or "") + ' <' + M + '.' + str((int(m) + 1)) + '.0' + z
             else:
                 ret = '>=' + M + '.' + m + '.' + (p or "") + ' <' + str(int(M) + 1) + '.0.0' + z
         logger.debug('caret return %s', ret)

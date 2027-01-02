@@ -20,6 +20,16 @@ cases = [
     ("2.0.0-alpha", "~1.2.3", False),
     ("1.3.0-alpha", "~1.2.3", False),
     ("0.0.2-alpha", "^0.0.1", False),
+    # a caret range on a full 0.x version still starts at that version (node-semver 7.8.3)
+    ("0.0.3-alpha", "^0.0.3", False),
+    ("0.2.3-alpha", "^0.2.3", False),
+    ("0.2.4-alpha", "^0.2.3", True),
+    ("0.2.0-alpha", "^0.2", True),
+    # a tilde range without a patch starts at the lowest prerelease, like an x-range (node-semver 7.8.5)
+    ("1.1.0-a", "~1.1", True),
+    ("2.0.0-pre.0", "~2", True),
+    ("2.0.0-pre.0", "~2.x", True),
+    ("1.2.3-alpha", "~1.2.3", False),
     # hyphen ranges start at the lowest prerelease of the first version
     ("1.0.0-rc1", "1.0.0 - 2.0.0", True),
     ("1.2.4-rc", "1.2.3 - 1.2.4", True),
