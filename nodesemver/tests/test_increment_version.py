@@ -83,7 +83,11 @@ cands = [
     ['1.2.3-1', 'premajor', '2.0.0-dev.0', False, 'dev'],
     ['1.2.0-1', 'minor', '1.2.0', False, 'dev'],
     ['1.0.0-1', 'major', '1.0.0', False, 'dev'],
-    ['1.2.3-dev.bar', 'prerelease', '1.2.3-dev.0', False, 'dev']
+    ['1.2.3-dev.bar', 'prerelease', '1.2.3-dev.0', False, 'dev'],
+    ['1.2.3-dev', 'prerelease', '1.2.3-dev.0', False, 'dev'],
+    ['1.2.3-dev', 'prerelease', '1.2.3-dev.0', False, None],
+    ['1.2.3-alpha.beta', 'prerelease', '1.2.3-alpha.beta.0', False, None],
+    ['1.2.3-1.2.3.4', 'prerelease', '1.2.3-1.2.3.5', False, None],
 ]
 
 
