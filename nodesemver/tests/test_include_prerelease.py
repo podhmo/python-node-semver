@@ -2,7 +2,7 @@
 """include_prerelease only decides whether prereleases may match a range.
 
 It must not change how two versions compare: `1.0.0-rc1` is still lower than `1.0.0`.
-Expected values come from node-semver (7.6.3) run with `includePrerelease: true`.
+Expected values come from node-semver (7.8.6) run with `includePrerelease: true`.
 """
 import pytest
 
