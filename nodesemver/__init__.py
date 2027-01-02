@@ -717,6 +717,8 @@ class Comparator(object):
             raise ValueError("Invalid comparator: {}".format(comp))
 
         self.operator = m.group(1)
+        if self.operator == "=":
+            self.operator = ""
         # if it literally is just '>' or '' then allow anything.
         if m.group(2) is None:
             self.semver = ANY
@@ -750,6 +752,20 @@ def make_range(range_, loose, include_prerelease=False):
     return Range(range_, loose, include_prerelease)
 
 
+def is_null_set(comparator):
+    return comparator.value == '<0.0.0-0'
+
+
+def is_any(comparator):
+    return comparator.value == ''
+
+
+def replace_gte0(comp, include_prerelease=False):
+    if include_prerelease:
+        return '' if comp == '>=0.0.0-0' else comp
+    return '' if comp == '>=0.0.0' else comp
+
+
 class Range(object):
     def __init__(self, range_, loose, include_prerelease=False, _split_rx=re.compile(r"\s*\|\|\s*")):
         self.loose = loose
@@ -761,6 +777,19 @@ class Range(object):
 
         if not len(self.set):
             raise ValueError("Invalid SemVer Range: {}".format(range_))
+
+        #  If we have any that are not the null set, throw out null sets.
+        #  If any remaining alternative is exactly *, the whole range is just *.
+        if len(self.set) > 1:
+            first = self.set[0]
+            self.set = [comps for comps in self.set if not is_null_set(comps[0])]
+            if not self.set:
+                self.set = [first]
+            elif len(self.set) > 1:
+                for comps in self.set:
+                    if len(comps) == 1 and is_any(comps[0]):
+                        self.set = [comps]
+                        break
 
         self.format()
 
@@ -778,6 +807,9 @@ class Range(object):
     def parse_range(self, range_):
         loose = self.loose
         logger.debug('range %s %s', range_, loose)
+        #  Build metadata is ignored in comparisons. Strip it before range
+        #  expansion so it cannot bleed into composite versions such as x-ranges.
+        range_ = regexp[BUILD].sub('', range_)
         #  `1.2.3 - 1.2.4` => `>=1.2.3 <=1.2.4`
         if loose:
             hr = regexp[HYPHENRANGELOOSE]
@@ -808,11 +840,20 @@ class Range(object):
             comp_re = regexp[COMPARATOR]
         comps = [parse_comparator(comp, loose, self.include_prerelease) for comp in range_.split(" ")]
         set_ = re.split(r"\s+", ' '.join(comps))
+        set_ = [replace_gte0(comp, self.include_prerelease) for comp in set_]
         if self.loose:
             # in loose mode, throw out any that are not valid comparators
             set_ = [comp for comp in set_ if comp_re.search(comp)]
-        set_ = [make_comparator(comp, loose) for comp in set_]
-        return set_
+
+        comparators = [make_comparator(comp, loose) for comp in set_]
+        comparator_map = {}
+        for comp in comparators:
+            if is_null_set(comp):
+                return [comp]
+            comparator_map[comp.value] = comp
+        if len(comparator_map) > 1 and "" in comparator_map:
+            del comparator_map[""]
+        return list(comparator_map.values())
 
     def test(self, version, include_prerelease=False):
         if not version:  # xxx
@@ -860,12 +901,16 @@ def is_x(id):
     return id is None or id == "" or id.lower() == "x" or id == "*"
 
 
+def invalid_xrange_order(M, m, p):
+    return (is_x(M) and not is_x(m)) or (is_x(m) and p and not is_x(p))
+
+
 #  ~, ~> --> * (any, kinda silly)
-#  ~2, ~2.x, ~2.x.x, ~>2, ~>2.x ~>2.x.x --> >=2.0.0 <3.0.0
-#  ~2.0, ~2.0.x, ~>2.0, ~>2.0.x --> >=2.0.0 <2.1.0
-#  ~1.2, ~1.2.x, ~>1.2, ~>1.2.x --> >=1.2.0 <1.3.0
-#  ~1.2.3, ~>1.2.3 --> >=1.2.3 <1.3.0
-#  ~1.2.0, ~>1.2.0 --> >=1.2.0 <1.3.0
+#  ~2, ~2.x, ~2.x.x, ~>2, ~>2.x ~>2.x.x --> >=2.0.0 <3.0.0-0
+#  ~2.0, ~2.0.x, ~>2.0, ~>2.0.x --> >=2.0.0 <2.1.0-0
+#  ~1.2, ~1.2.x, ~>1.2, ~>1.2.x --> >=1.2.0 <1.3.0-0
+#  ~1.2.3, ~>1.2.3 --> >=1.2.3 <1.3.0-0
+#  ~1.2.0, ~>1.2.0 --> >=1.2.0 <1.3.0-0
 
 def replace_tildes(comp, loose, include_prerelease=False):
     return " ".join([replace_tilde(c, loose, include_prerelease)
@@ -889,29 +934,29 @@ def replace_tilde(comp, loose, include_prerelease=False):
         if is_x(M):
             ret = ""
         elif is_x(m):
-            ret = '>=' + M + '.0.0' + u + ' <' + str(int(M) + 1) + '.0.0' + u
+            ret = '>=' + M + '.0.0' + u + ' <' + str(int(M) + 1) + '.0.0-0'
         elif is_x(p):
-            # ~1.2 == >=1.2.0 <1.3.0
-            ret = '>=' + M + '.' + m + '.0' + u + ' <' + M + '.' + str(int(m) + 1) + '.0' + u
+            # ~1.2 == >=1.2.0 <1.3.0-0
+            ret = '>=' + M + '.' + m + '.0' + u + ' <' + M + '.' + str(int(m) + 1) + '.0-0'
         elif pr:
             logger.debug("replaceTilde pr %s", pr)
             if (pr[0] != "-"):
                 pr = '-' + pr
-            ret = '>=' + M + '.' + m + '.' + p + pr + ' <' + M + '.' + str(int(m) + 1) + '.0' + u
+            ret = '>=' + M + '.' + m + '.' + p + pr + ' <' + M + '.' + str(int(m) + 1) + '.0-0'
         else:
-            #  ~1.2.3 == >=1.2.3 <1.3.0
-            ret = '>=' + M + '.' + m + '.' + p + ' <' + M + '.' + str(int(m) + 1) + '.0' + u
+            #  ~1.2.3 == >=1.2.3 <1.3.0-0
+            ret = '>=' + M + '.' + m + '.' + p + ' <' + M + '.' + str(int(m) + 1) + '.0-0'
         logger.debug('tilde return, %s', ret)
         return ret
     return r.sub(repl, comp)
 
 
 #  ^ --> * (any, kinda silly)
-#  ^2, ^2.x, ^2.x.x --> >=2.0.0 <3.0.0
-#  ^2.0, ^2.0.x --> >=2.0.0 <3.0.0
-#  ^1.2, ^1.2.x --> >=1.2.0 <2.0.0
-#  ^1.2.3 --> >=1.2.3 <2.0.0
-#  ^1.2.0 --> >=1.2.0 <2.0.0
+#  ^2, ^2.x, ^2.x.x --> >=2.0.0 <3.0.0-0
+#  ^2.0, ^2.0.x --> >=2.0.0 <3.0.0-0
+#  ^1.2, ^1.2.x --> >=1.2.0 <2.0.0-0
+#  ^1.2.3 --> >=1.2.3 <2.0.0-0
+#  ^1.2.0 --> >=1.2.0 <2.0.0-0
 def replace_carets(comp, loose, include_prerelease=False):
     return " ".join([replace_caret(c, loose, include_prerelease)
                      for c in re.split(r"\s+", comp.strip())])
@@ -934,31 +979,31 @@ def replace_caret(comp, loose, include_prerelease=False):
         if is_x(M):
             ret = ""
         elif is_x(m):
-            ret = '>=' + M + '.0.0' + z + ' <' + str((int(M) + 1)) + '.0.0' + z
+            ret = '>=' + M + '.0.0' + z + ' <' + str((int(M) + 1)) + '.0.0-0'
         elif is_x(p):
             if M == "0":
-                ret = '>=' + M + '.' + m + '.0' + z + ' <' + M + '.' + str((int(m) + 1)) + '.0' + z
+                ret = '>=' + M + '.' + m + '.0' + z + ' <' + M + '.' + str((int(m) + 1)) + '.0-0'
             else:
-                ret = '>=' + M + '.' + m + '.0' + z + ' <' + str(int(M) + 1) + '.0.0' + z
+                ret = '>=' + M + '.' + m + '.0' + z + ' <' + str(int(M) + 1) + '.0.0-0'
         elif pr:
             logger.debug('replaceCaret pr %s', pr)
             if pr[0] != "-":
                 pr = "-" + pr
             if M == "0":
                 if m == "0":
-                    ret = '>=' + M + '.' + m + '.' + (p or "") + pr + ' <' + M + '.' + m + "." + str(int(p or 0) + 1) + z
+                    ret = '>=' + M + '.' + m + '.' + (p or "") + pr + ' <' + M + '.' + m + "." + str(int(p or 0) + 1) + '-0'
                 else:
-                    ret = '>=' + M + '.' + m + '.' + (p or "") + pr + ' <' + M + '.' + str(int(m) + 1) + '.0' + z
+                    ret = '>=' + M + '.' + m + '.' + (p or "") + pr + ' <' + M + '.' + str(int(m) + 1) + '.0-0'
             else:
-                ret = '>=' + M + '.' + m + '.' + (p or "") + pr + ' <' + str(int(M) + 1) + '.0.0' + z
+                ret = '>=' + M + '.' + m + '.' + (p or "") + pr + ' <' + str(int(M) + 1) + '.0.0-0'
         else:
             if M == "0":
                 if m == "0":
-                    ret = '>=' + M + '.' + m + '.' + (p or "") + ' <' + M + '.' + m + "." + str(int(p or 0) + 1) + z
+                    ret = '>=' + M + '.' + m + '.' + (p or "") + ' <' + M + '.' + m + "." + str(int(p or 0) + 1) + '-0'
                 else:
-                    ret = '>=' + M + '.' + m + '.' + (p or "") + ' <' + M + '.' + str((int(m) + 1)) + '.0' + z
+                    ret = '>=' + M + '.' + m + '.' + (p or "") + ' <' + M + '.' + str((int(m) + 1)) + '.0-0'
             else:
-                ret = '>=' + M + '.' + m + '.' + (p or "") + ' <' + str(int(M) + 1) + '.0.0' + z
+                ret = '>=' + M + '.' + m + '.' + (p or "") + ' <' + str(int(M) + 1) + '.0.0-0'
         logger.debug('caret return %s', ret)
         return ret
 
@@ -984,6 +1029,9 @@ def replace_xrange(comp, loose, include_prerelease=False):
 
         logger.debug("xrange %s %s %s %s %s %s %s", comp, ret, gtlt, M, m, p, pr)
 
+        if invalid_xrange_order(M, m, p):
+            return comp
+
         xM = is_x(M)
         xm = xM or is_x(m)
         xp = xm or is_x(p)
@@ -992,14 +1040,15 @@ def replace_xrange(comp, loose, include_prerelease=False):
         if gtlt == "=" and any_x:
             gtlt = ""
 
-        #  when prereleases are included, the lowest bound is the lowest possible prerelease, `-0`
+        #  When prereleases are included, the lowest bound is the lowest possible prerelease, `-0`.
+        #  Upper bounds use `-0` regardless, so prereleases of the next version stay outside.
         pre = '-0' if include_prerelease else ''
 
         logger.debug("xrange gtlt=%s any_x=%s", gtlt, any_x)
         if xM:
             if gtlt == '>' or gtlt == '<':
                 # nothing is allowed
-                ret = '<0.0.0' + pre
+                ret = '<0.0.0-0'
             else:
                 ret = '*'
         elif gtlt and any_x:
@@ -1030,11 +1079,13 @@ def replace_xrange(comp, loose, include_prerelease=False):
                 else:
                     m = int(m) + 1
 
+            if gtlt == '<':
+                pre = '-0'
             ret = gtlt + str(M) + '.' + str(m) + '.' + str(p) + pre
         elif xm:
-            ret = '>=' + M + '.0.0' + pre + ' <' + str(int(M) + 1) + '.0.0' + pre
+            ret = '>=' + M + '.0.0' + pre + ' <' + str(int(M) + 1) + '.0.0-0'
         elif xp:
-            ret = '>=' + M + '.' + m + '.0' + pre + ' <' + M + '.' + str(int(m) + 1) + '.0' + pre
+            ret = '>=' + M + '.' + m + '.0' + pre + ' <' + M + '.' + str(int(m) + 1) + '.0-0'
         logger.debug('xRange return %s', ret)
 
         return ret
@@ -1052,8 +1103,8 @@ def replace_stars(comp, loose):
 #  This function is passed to string.replace(re[HYPHENRANGE])
 #  M, m, patch, prerelease, build
 #  1.2 - 3.4.5 => >=1.2.0 <=3.4.5
-#  1.2.3 - 3.4 => >=1.2.0 <3.5.0 Any 3.4.x will do
-#  1.2 - 3.4 => >=1.2.0 <3.5.0
+#  1.2.3 - 3.4 => >=1.2.3 <3.5.0-0 Any 3.4.x will do
+#  1.2 - 3.4 => >=1.2.0 <3.5.0-0
 def hyphen_replace(mob, include_prerelease=False):
     from_, fM, fm, fp, fpr, fb, to, tM, tm, tp, tpr, tb = mob.groups()
     pre = '-0' if include_prerelease else ''
@@ -1075,9 +1126,9 @@ def hyphen_replace(mob, include_prerelease=False):
     if is_x(tM):
         to = ""
     elif is_x(tm):
-        to = '<' + str(int(tM) + 1) + '.0.0' + pre
+        to = '<' + str(int(tM) + 1) + '.0.0-0'
     elif is_x(tp):
-        to = '<' + tM + '.' + str(int(tm) + 1) + '.0' + pre
+        to = '<' + tM + '.' + str(int(tm) + 1) + '.0-0'
     elif tpr:
         to = '<=' + tM + '.' + tm + '.' + tp + '-' + tpr
     elif include_prerelease:
@@ -1093,7 +1144,7 @@ def test_set(set_, version,  include_prerelease=False):
             return False
     if len(version.prerelease) > 0 and not include_prerelease:
         # Find the set of versions that are allowed to have prereleases
-        # For example, ^1.2.3-pr.1 desugars to >=1.2.3-pr.1 <2.0.0
+        # For example, ^1.2.3-pr.1 desugars to >=1.2.3-pr.1 <2.0.0-0
         # That should allow `1.2.3-pr.2` to pass.
         # However, `1.2.4-alpha.notready` should NOT be allowed,
         # even though it's within the range set by the comparators.
